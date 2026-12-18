@@ -33,6 +33,8 @@ struct PlanStripView: View, Equatable {
     var fade: StripFade?
     /// The zooms into the plan and the price grow out of this strip.
     let zoom: Namespace.ID
+    /// The lanes over the price, as the person chose them (`PlanLaneMenu`).
+    var lanes: [PlanStrip.Lane] = PlanStrip.Lane.standard
 
     @State private var scrub = ScrubModel()
     @State private var width: CGFloat = 0
@@ -43,11 +45,11 @@ struct PlanStripView: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.strip == b.strip && a.sentence == b.sentence && a.shorter == b.shorter && a.placeholder == b.placeholder
-            && a.priceNow == b.priceNow && a.unit == b.unit && a.fade == b.fade && a.zoom == b.zoom
+            && a.priceNow == b.priceNow && a.unit == b.unit && a.fade == b.fade && a.zoom == b.zoom && a.lanes == b.lanes
     }
 
     /// Mono stops growing at accessibility1.
-    private var layout: PlanStripLayout { PlanStripLayout(axis: min(axis, 15)) }
+    private var layout: PlanStripLayout { PlanStripLayout(axis: min(axis, 15), lanes: lanes) }
     private var mono: Font { .system(size: min(kicker, 15), weight: .medium, design: .monospaced) }
 
     var body: some View {
@@ -58,17 +60,20 @@ struct PlanStripView: View, Equatable {
             .buttonStyle(.plain)
             .matchedTransitionSource(id: HomeRoute.plan, in: zoom)
             .accessibilityIdentifier("now.plan")
-            if let priceNow {
-                NavigationLink(value: HomeRoute.price) {
-                    StripPrice(strip: strip, now: priceNow, unit: unit, model: scrub, figure: figure, mono: mono)
-                        .contentShape(Rectangle().inset(by: -8))
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                PlanLaneMenu(hasCar: strip.hasCar, mono: mono)
+                if let priceNow {
+                    NavigationLink(value: HomeRoute.price) {
+                        StripPrice(strip: strip, now: priceNow, unit: unit, model: scrub, figure: figure, mono: mono)
+                            .contentShape(Rectangle().inset(by: -8))
+                    }
+                    .buttonStyle(.plain)
+                    .matchedTransitionSource(id: HomeRoute.price, in: zoom)
+                    .accessibilityLabel(L("Price now"))
+                    .accessibilityValue("\(priceNow) \(unit.lowercased())")
+                    .accessibilityHint(L("Opens the price ahead."))
+                    .accessibilityIdentifier("now.price")
                 }
-                .buttonStyle(.plain)
-                .matchedTransitionSource(id: HomeRoute.price, in: zoom)
-                .accessibilityLabel(L("Price now"))
-                .accessibilityValue("\(priceNow) \(unit.lowercased())")
-                .accessibilityHint(L("Opens the price ahead."))
-                .accessibilityIdentifier("now.price")
             }
         }
     }
@@ -127,8 +132,12 @@ struct PlanStripView: View, Equatable {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Theme.ink3)
             Spacer(minLength: 8)
-            // The price's line, never drawn: it gives the header the price's
-            // height and baseline, so the kicker sits on the same line.
+            // The menu's and the price's line, never drawn: it gives the
+            // header the price's height and baseline, so the kicker sits on
+            // the same line, and keeps the kicker clear of the menu.
+            PlanLaneMenu.Face(count: 3, mono: mono)
+                .padding(.trailing, 14)
+                .hidden()
             Text("\(Text(verbatim: "0").font(Theme.figure(figure))) \(Text(verbatim: unit).font(mono).tracking(0.5))")
                 .hidden()
         }
@@ -249,6 +258,86 @@ private struct StripSentence: View {
                         }
                     }
                 }
+        }
+    }
+}
+
+/// What the strip shows over the price, beside the price in its header: a
+/// switch per lane, the battery, the car (where the home has one) and the
+/// export, stored on the phone. Its face counts the lanes shown. Turning a
+/// lane on adds 10 pt to the strip; Now takes them from the ground under
+/// the flow, so the flow keeps its size.
+struct PlanLaneMenu: View {
+    let hasCar: Bool
+    let mono: Font
+    @AppStorage(PlanLaneMenu.key) private var stored: String?
+
+    static let key = "ftw.plan.lanes"
+
+    private var offered: [PlanStrip.Lane] { PlanStrip.Lane.allCases.filter { $0 != .car || hasCar } }
+    private var shown: [PlanStrip.Lane] { PlanStrip.Lane.shown(PlanStrip.Lane.read(stored), hasCar: hasCar) }
+
+    var body: some View {
+        Menu {
+            Section(L("Show in the plan")) {
+                ForEach(offered, id: \.self) { lane in
+                    Toggle(isOn: binding(lane)) {
+                        Text(Self.title(lane))
+                        Text(Self.detail(lane))
+                    }
+                }
+            }
+        } label: {
+            Face(count: shown.count, mono: mono)
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .menuActionDismissBehavior(.disabled)
+        .accessibilityLabel(L("Show in the plan"))
+        .accessibilityValue(NodeWords.format("%@ of %@ shown", String(shown.count), String(offered.count)))
+        .accessibilityIdentifier("now.plan.lanes")
+    }
+
+    /// The face: the filter glyph and the count, in the header's mono.
+    struct Face: View {
+        let count: Int
+        let mono: Font
+
+        var body: some View {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.caption2.weight(.semibold))
+                Text(verbatim: String(count))
+                    .font(mono)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(Theme.ink2)
+        }
+    }
+
+    private func binding(_ lane: PlanStrip.Lane) -> Binding<Bool> {
+        Binding(
+            get: { PlanStrip.Lane.read(stored).contains(lane) },
+            set: { on in
+                var lanes = PlanStrip.Lane.read(stored).filter { $0 != lane }
+                if on { lanes.append(lane) }
+                withAnimation(Theme.spring) { stored = PlanStrip.Lane.write(lanes) }
+            }
+        )
+    }
+
+    static func title(_ lane: PlanStrip.Lane) -> String {
+        switch lane {
+        case .battery: return L("Battery")
+        case .car: return L("Car charging")
+        case .export: return L("Export")
+        }
+    }
+
+    static func detail(_ lane: PlanStrip.Lane) -> String {
+        switch lane {
+        case .battery: return L("Charging and giving power")
+        case .car: return L("When the car charges")
+        case .export: return L("Selling to the grid")
         }
     }
 }

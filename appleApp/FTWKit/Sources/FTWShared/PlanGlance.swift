@@ -19,13 +19,18 @@ public struct PlanEntry: CacheValue {
         /// The level the plan leads the battery to by the end of the slot,
         /// in percent. Nil when the box did not say.
         public var levelPct: Double?
+        /// Expected import at the meter, negative while the plan expects to
+        /// sell. Nil from a record written before the field, or a box that
+        /// did not say.
+        public var gridW: Double?
 
-        public init(startMs: Double, durationMs: Double, batteryW: Double, reason: String, levelPct: Double? = nil) {
+        public init(startMs: Double, durationMs: Double, batteryW: Double, reason: String, levelPct: Double? = nil, gridW: Double? = nil) {
             self.startMs = startMs
             self.durationMs = durationMs
             self.batteryW = batteryW
             self.reason = reason
             self.levelPct = levelPct
+            self.gridW = gridW
         }
     }
 
@@ -697,6 +702,7 @@ enum PlanWord: String, CaseIterable {
     case gives = "gives power"
     case waits = "waits"
     case carChargesWord = "car charges"
+    case sells = "sells %@"
     case carGoal = "car at %@"
     case belowZero = "below zero"
     case noPrice = "no price yet"

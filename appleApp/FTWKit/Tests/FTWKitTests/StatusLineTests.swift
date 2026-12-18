@@ -344,4 +344,31 @@ import FTWShared
         #expect(NowLayout(room: 250, least: y).flow == 250 - NowLayout.gap)
         #expect(FlowPlan.least([.solar, .battery, .home, .grid, .car]) == NowLayout.minFlow)
     }
+
+    /// A lane turned on comes out of the ground under the flow: the flow
+    /// keeps its size and place while there is ground, then moves up, and
+    /// gives way only when nothing above is left. It never runs into the
+    /// plan.
+    @Test func aLaneTakesTheGroundUnderTheFlow() {
+        for room in [300.0, 444, 600, 731, 2_000] as [CGFloat] {
+            #expect(NowLayout(room: room, lanes: 0) == NowLayout(room: room))
+            let before = NowLayout(room: room)
+            for lanes in [10.0, 20, -10] as [CGFloat] {
+                let after = NowLayout(room: room - lanes, lanes: lanes)
+                #expect(after.price == before.price)
+                #expect(after.above + after.flow + NowLayout.gap <= room - lanes - after.grow + 0.001, "\(room) \(lanes)")
+                if lanes <= 0 || before.above <= room - lanes - before.grow - NowLayout.gap - before.flow {
+                    #expect(after.flow == before.flow && after.above == before.above, "\(room) \(lanes)")
+                }
+            }
+        }
+        // A Pro Max: two more lanes leave the flow where it was.
+        let pm = NowLayout(room: 731)
+        #expect(NowLayout(room: 711, lanes: 20) == pm)
+        // An SE with no ground to spare: the flow moves up before it shrinks.
+        let se = NowLayout(room: 444)
+        let tight = NowLayout(room: 444 - se.above - 10, lanes: se.above + 10)
+        #expect(tight.above < se.above)
+        #expect(tight.flow == se.flow)
+    }
 }

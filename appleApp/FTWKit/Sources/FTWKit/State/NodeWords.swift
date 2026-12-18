@@ -141,6 +141,13 @@ public enum NodeWords {
         // The plan view
         "Opens the plan.": "Öppnar planen.",
         "Opens the price ahead.": "Öppnar elpriset framåt.",
+        "Show in the plan": "Visa i planen",
+        "Charging and giving power": "Laddning och urladdning",
+        "Car charging": "Laddplan",
+        "When the car charges": "När bilen laddas",
+        "Export": "Export",
+        "Selling to the grid": "Säljer el till elnätet",
+        "%@ of %@ shown": "%@ av %@ visas",
         "Dial": "Tavla",
         "battery level": "batteriets nivå",
         "%@ with the forecast": "%@ med prognosen",

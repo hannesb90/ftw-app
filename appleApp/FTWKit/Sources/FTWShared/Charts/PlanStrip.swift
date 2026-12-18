@@ -2,7 +2,8 @@ import Foundation
 
 /// Now's plan strip: the next twelve hours as 48 quarters from the one
 /// running now. Per quarter, what the battery does, whether the car
-/// charges and the price in eight levels; the runs the lanes and bars draw,
+/// charges, whether the plan sells to the grid and the price in eight
+/// levels; the runs the lanes and bars draw,
 /// the hour labels, the quarters a finger bumps on and the line it reads.
 /// Worked out once per minute or per plan, so a finger costs a subscript.
 /// A view only maps it to its size.
@@ -14,6 +15,33 @@ public struct PlanStrip: Equatable, Sendable {
 
     public enum Battery: Equatable, Sendable {
         case stores, gives
+    }
+
+    /// The lanes a person can show over the price, in their fixed order.
+    /// The battery and the car are on unless turned off, as before the
+    /// choice existed; the export is off unless turned on.
+    public enum Lane: String, CaseIterable, Sendable {
+        case battery, car, export
+
+        public static let standard: [Lane] = [.battery, .car]
+
+        /// The lanes a stored choice names, in the fixed order. Nil, as on
+        /// a phone that never chose, is the standard.
+        public static func read(_ stored: String?) -> [Lane] {
+            guard let stored else { return standard }
+            let names = Set(stored.split(separator: ",").map(String.init))
+            return allCases.filter { names.contains($0.rawValue) }
+        }
+
+        public static func write(_ lanes: [Lane]) -> String {
+            allCases.filter { lanes.contains($0) }.map(\.rawValue).joined(separator: ",")
+        }
+
+        /// The lanes the strip draws: the car's only where the home has a
+        /// charger or a plan for one.
+        public static func shown(_ chosen: [Lane], hasCar: Bool) -> [Lane] {
+            chosen.filter { $0 != .car || hasCar }
+        }
     }
 
     /// Equal neighbours, drawn as one shape so a flat stretch has no seams.
@@ -35,6 +63,8 @@ public struct PlanStrip: Equatable, Sendable {
     /// plan.
     public let battery: [Battery?]
     public let car: [Bool]
+    /// The plan expects to sell to the grid in the quarter.
+    public let export: [Bool]
     /// The quarter in which a car's charge ends, and the level it charges
     /// toward.
     public let goals: [Int: Double]
@@ -43,6 +73,7 @@ public struct PlanStrip: Equatable, Sendable {
     public let levels: [Int?]
     public let batteryRuns: [Run<Battery>]
     public let carRuns: [Run<Bool>]
+    public let exportRuns: [Run<Bool>]
     public let priceRuns: [Run<Int>]
     /// Stretches the market has not priced yet: drawn as hatched stubs,
     /// never as a level.
@@ -105,12 +136,14 @@ public struct PlanStrip: Equatable, Sendable {
         var planned = [PlanEntry.Slot?](repeating: nil, count: count)
         var battery = [Battery?](repeating: nil, count: count)
         var car = [Bool](repeating: false, count: count)
+        var export = [Bool](repeating: false, count: count)
         for i in 0..<count {
             let start = grid.startMs(i), end = grid.endMs(i), from = max(start, nowMs)
             minor[i] = covering(prices, from: from, to: end, start: \.startMs, length: \.durationMs)?.totalMinor
             planned[i] = covering(slots, from: from, to: end, start: \.startMs, length: \.durationMs)
             battery[i] = planned[i].flatMap { $0.batteryW > PlanGlance.idleW ? .stores : ($0.batteryW < -PlanGlance.idleW ? .gives : nil) }
             car[i] = charges.contains { $0.fromMs < end && $0.toMs > start }
+            export[i] = (planned[i]?.gridW ?? 0) < -PlanGlance.idleW
         }
 
         var goals = [Int: Double]()
@@ -165,6 +198,9 @@ public struct PlanStrip: Equatable, Sendable {
             } else if car[i] {
                 parts.append(PlanWord.carChargesWord.text)
             }
+            if export[i], let w = planned[i]?.gridW {
+                parts.append(PlanWord.sells.format(Words.decimal(PowerFormat.text(w))))
+            }
             return parts.joined(separator: " · ")
         }
 
@@ -181,10 +217,12 @@ public struct PlanStrip: Equatable, Sendable {
             nowMs: nowMs,
             battery: battery,
             car: car,
+            export: export,
             goals: goals,
             levels: levels,
             batteryRuns: runs(battery),
             carRuns: runs(car.map { $0 ? true : nil }),
+            exportRuns: runs(export.map { $0 ? true : nil }),
             priceRuns: runs(levels),
             pending: runs(levels.map { $0 == nil ? true : nil }),
             hours: hours,
@@ -199,12 +237,12 @@ public struct PlanStrip: Equatable, Sendable {
         )
     }
 
-    /// The quarters whose battery or car a new plan changed, on the same
+    /// The quarters whose battery, car or export a new plan changed, on the same
     /// quarters. A strip that moved on by a quarter compares nothing: that
     /// is the clock, not a new plan.
     public func moved(from old: PlanStrip) -> [Int] {
         guard old.grid == grid else { return [] }
-        return (0..<min(count, Self.count)).filter { old.battery[$0] != battery[$0] || old.car[$0] != car[$0] }
+        return (0..<min(count, Self.count)).filter { old.battery[$0] != battery[$0] || old.car[$0] != car[$0] || old.export[$0] != export[$0] }
     }
 
     private var count: Int { battery.count }

@@ -315,4 +315,35 @@ import Testing
         let later = PlanStrip.build(entry, moment: PlanGlance.live(entry, nowMs: at(12, 20, 20), calendar: calendar), hasCar: true)
         #expect(later.moved(from: a).isEmpty)
     }
+
+    // MARK: Export, and the lanes a person shows
+
+    /// A quarter whose plan expects to sell more than the idle line is an
+    /// export quarter, drawn as one run, and a finger reads what it sells.
+    @Test func aPlannedSaleIsAnExportQuarter() {
+        var entry = glance.night()
+        entry.battery = entry.battery?.enumerated().map { i, slot in
+            var slot = slot
+            slot.gridW = i < 3 ? -2_100 : (i == 3 ? -50 : 400)
+            return slot
+        }
+        let s = PlanStrip.build(entry, moment: PlanGlance.live(entry, nowMs: at(12, 20, 5), calendar: calendar), hasCar: true)
+        #expect(s.exportRuns == [.init(first: 0, count: 3, value: true)])
+        #expect(s.export[3] == false)
+        #expect(s.readouts[1] == "20:15 · 160 öre · gives power · sells 2.1 kW")
+        // A plan without the field sells nothing.
+        #expect(strip(at: at(12, 20, 5)).exportRuns.isEmpty)
+    }
+
+    /// A phone that never chose shows the battery and the car; a choice
+    /// keeps the fixed order whatever order it was made in, and the car's
+    /// lane needs a car.
+    @Test func theLanesAPersonChoseKeepTheirOrder() {
+        #expect(PlanStrip.Lane.read(nil) == [.battery, .car])
+        #expect(PlanStrip.Lane.read("") == [])
+        #expect(PlanStrip.Lane.read("export,battery,nonsense") == [.battery, .export])
+        #expect(PlanStrip.Lane.write([.export, .battery]) == "battery,export")
+        #expect(PlanStrip.Lane.read(PlanStrip.Lane.write([.car])) == [.car])
+        #expect(PlanStrip.Lane.shown([.battery, .car, .export], hasCar: false) == [.battery, .export])
+    }
 }
