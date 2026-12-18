@@ -74,11 +74,13 @@ private struct NowPage: View {
     let app: AppModel
     let home: HomeModels
     let zoom: Namespace.ID
+    @AppStorage(PlanLaneMenu.key) private var storedLanes: String?
 
     var body: some View {
         NowColumn {
             FlowSection(site: home.site, loadpoints: home.loadpoints, zoom: zoom, canCommand: home.site.canConfigure && home.site.heardFromBox)
             PlanSlot(app: app, home: home, zoom: zoom)
+                .layoutValue(key: PlanLanesExtra.self, value: PlanStripLayout.extra(PlanStrip.Lane.shown(PlanStrip.Lane.read(storedLanes), hasCar: !home.loadpoints.points.isEmpty)))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -89,7 +91,9 @@ private struct NowPage: View {
 /// Places Now's two parts by `NowLayout`: the plan at the foot, at its
 /// least height plus what its price row grows by, and the flow centred in
 /// the room above. The plan's least height is the same whatever it says,
-/// so the places come from the screen and the home's shape alone.
+/// so the places come from the screen, the home's shape and the lanes the
+/// person shows alone. A lane beyond the standard two is taken from the
+/// ground under the flow, so the flow keeps its size and place.
 private struct NowColumn: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -99,10 +103,16 @@ private struct NowColumn: Layout {
         guard subviews.count == 2 else { return }
         let flow = subviews[0], plan = subviews[1]
         let least = plan.sizeThatFits(ProposedViewSize(width: bounds.width, height: 0)).height
-        let layout = NowLayout(room: bounds.height - least, least: flow[FlowLeast.self])
+        let layout = NowLayout(room: bounds.height - least, least: flow[FlowLeast.self], lanes: plan[PlanLanesExtra.self])
         plan.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: ProposedViewSize(width: bounds.width, height: least + layout.grow))
         flow.place(at: CGPoint(x: bounds.minX, y: bounds.minY + layout.above), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: layout.flow))
     }
+}
+
+/// What the plan's chosen lanes add to its least height against the
+/// standard two (`PlanStripLayout.extra`).
+private struct PlanLanesExtra: LayoutValueKey {
+    static let defaultValue: CGFloat = 0
 }
 
 /// The height the home's shape needs, from the flow to the page's layout.
@@ -327,6 +337,7 @@ private struct PlanSection: View {
     let prices: PriceModel
     let loadpoints: LoadpointsModel
     let zoom: Namespace.ID
+    @AppStorage(PlanLaneMenu.key) private var storedLanes: String?
 
     var body: some View {
         // The plan marks the minute, not the second: it redraws once a
@@ -337,6 +348,7 @@ private struct PlanSection: View {
         let shown = models.planShare.shown(nowMs: minute)
         let hasCar = !loadpoints.points.isEmpty
         let strip = PlanStrip.build(shown.entry, moment: shown.moment, hasCar: hasCar)
+        let lanes = PlanStrip.Lane.shown(PlanStrip.Lane.read(storedLanes), hasCar: strip.hasCar)
         PlanStripView(
             strip: strip,
             sentence: shown.moment.nextText,
@@ -345,7 +357,8 @@ private struct PlanSection: View {
             priceNow: current.map { PriceStrip.whole($0.totalMinor, window?.currency) },
             unit: PriceUnits.unit(window?.currency).label.uppercased(),
             fade: StripFade.make(models.planShare.before, strip: strip, nowMs: minute, hasCar: hasCar),
-            zoom: zoom
+            zoom: zoom,
+            lanes: lanes
         )
         .equatable()
         // Capped where it is placed, so the strip's scaled sizes read the

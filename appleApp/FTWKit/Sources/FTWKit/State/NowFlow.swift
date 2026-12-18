@@ -163,13 +163,24 @@ public struct NowLayout: Equatable, Sendable {
     ///   least, with a 20 pt price row.
     /// - least: the height the home's shape needs (`FlowPlan.least`): a
     ///   node on the middle axis needs more than the four corners do.
-    public init(room: CGFloat, least: CGFloat = NowLayout.minFlow) {
-        let free = max(0, room)
-        flow = min(max(0, free - Self.gap), max(least, min(Self.maxFlow, max(Self.minFlow, free * Self.share))))
+    /// - lanes: what the plan's chosen lanes add to its least height, which
+    ///   `room` has already given up, against the standard two (negative
+    ///   for fewer). The flow and the price row are sized as if they were
+    ///   not there, so a lane turned on never shrinks the home: it takes the
+    ///   ground under the flow, then moves the flow up, and only in a room
+    ///   with nothing left to give does the flow give way.
+    public init(room: CGFloat, least: CGFloat = NowLayout.minFlow, lanes: CGFloat = 0) {
+        let free = max(0, room + lanes)
+        var flow = min(max(0, free - Self.gap), max(least, min(Self.maxFlow, max(Self.minFlow, free * Self.share))))
         let wanted = min(Self.maxPrice, max(Self.minPrice, (free - flow) * Self.priceShare))
         price = Self.minPrice + max(0, min(wanted - Self.minPrice, free - flow - Self.gap))
         let ground = free - flow - (price - Self.minPrice)
-        above = max(0, min(ground / 2, ground - Self.gap))
+        let centred = max(0, min(ground / 2, ground - Self.gap))
+        // What the ground above, the flow and the gap may take now.
+        let fit = max(0, room) - (price - Self.minPrice)
+        flow = min(flow, max(0, fit - Self.gap))
+        self.flow = flow
+        above = max(0, min(centred, fit - Self.gap - flow))
     }
 }
 

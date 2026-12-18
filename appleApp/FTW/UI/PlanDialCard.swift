@@ -34,6 +34,9 @@ struct PlanDialCard: View {
     let grey: Bool
     /// The dial before the person's last change, while its plan stands.
     var fade: DialFade?
+    /// What flows now, pulsing from the middle (`DialPulses`). Nil draws
+    /// none, as in a preview or the widget.
+    var pulses: DialPulses?
     /// True while a finger scrubs: the page around holds still.
     @Binding var holds: Bool
     /// The page's touches, handed on.
@@ -57,6 +60,7 @@ struct PlanDialCard: View {
                 }
                 .id(fade.atMs)
             }
+            if let pulses { pulses }
             DialHand(dial: dial, model: scrub)
             DialCentre(dial: dial, model: scrub, spoken: spoken)
         }
@@ -267,6 +271,92 @@ private struct DialHand: View {
         PlanDialHand(dial: dial, selected: model.index)
             .sensoryFeedback(.selection, trigger: model.ticks)
             .sensoryFeedback(.impact(weight: .light), trigger: model.bumps)
+    }
+}
+
+/// The middle pulses with what flows now: the battery in the colour of its
+/// way (`stores` while it charges, `gives` while it gives power) and the
+/// car in its own. Light means live, so only a live reading above the idle
+/// line pulses; with two at once they take turns, half a period apart.
+/// It reads the stream itself, so the dial around it keeps to its minute.
+struct DialPulses: View {
+    let site: SiteModel
+    let loadpoints: LoadpointsModel
+
+    var body: some View {
+        let colors = Self.colors(NowFlow.readings(site: site, loadpoints: loadpoints))
+        ZStack {
+            ForEach(colors.indices, id: \.self) { i in
+                FlowPulse(color: colors[i], offset: Double(i) / Double(colors.count))
+            }
+        }
+    }
+
+    /// The battery first, then the car; nothing else pulses.
+    static func colors(_ readings: [NodeReading]) -> [Color] {
+        let pulsing = readings.filter { $0.flowing && $0.freshness.live }
+        var out = [Color]()
+        if let battery = pulsing.first(where: { $0.node == .battery }) { out.append(NodeLook.hue(battery)) }
+        if pulsing.contains(where: { $0.node == .car }) { out.append(Theme.car) }
+        return out
+    }
+}
+
+/// One pulse: a soft disc that grows from the centre out over the ring and
+/// fades, once every 3 s. The same numbers as `gl-out` in the FTW 2.0
+/// prototype (a 373-unit dial, r 30 grown from 0.6 to 5.6, blur 12,
+/// opacity 0 -> 0.6 at 10 % -> 0 at 45 %), so the two read alike; the
+/// colour is the flow's. `offset` shifts it by that share of a period.
+/// With Reduce Motion it stands still at 0.35.
+private struct FlowPulse: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let color: Color
+    var offset = 0.0
+
+    static let period = 3.0
+    private static let ease = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.6), endControlPoint: UnitPoint(x: 0.3, y: 1))
+
+    /// Scale of the disc and its opacity at `phase` (0 ..< 1 of a period).
+    /// The scale eases over the whole period; the opacity eases in each of
+    /// its three stretches, as the prototype's keyframes do.
+    static func frame(at phase: Double) -> (scale: Double, opacity: Double) {
+        func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * ease.value(at: t) }
+        let scale = lerp(0.6, 5.6, phase)
+        let opacity: Double
+        switch phase {
+        case ..<0.10: opacity = lerp(0, 0.6, phase / 0.10)
+        case ..<0.45: opacity = lerp(0.6, 0, (phase - 0.10) / 0.35)
+        default: opacity = 0
+        }
+        return (scale, opacity)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let unit = side / 373
+            if reduceMotion {
+                disc(side: side, unit: unit, scale: 1, opacity: 0.35)
+            } else {
+                TimelineView(.animation) { context in
+                    let t = context.date.timeIntervalSinceReferenceDate
+                    let f = Self.frame(at: (t / Self.period + offset).truncatingRemainder(dividingBy: 1))
+                    disc(side: side, unit: unit, scale: f.scale, opacity: f.opacity)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func disc(side: CGFloat, unit: CGFloat, scale: Double, opacity: Double) -> some View {
+        Circle()
+            .fill(color)
+            .frame(width: 60 * unit * scale, height: 60 * unit * scale)
+            .blur(radius: 12 * unit)
+            .opacity(opacity)
+            .position(x: side / 2, y: side / 2)
+            .frame(width: side, height: side)
     }
 }
 
